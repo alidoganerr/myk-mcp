@@ -1,0 +1,107 @@
+import io
+import json
+import os
+import sys
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import myk_mcp  # noqa: E402
+
+HERE = os.path.dirname(__file__)
+
+
+def fixture(name):
+    with open(os.path.join(HERE, name), encoding="utf-8") as f:
+        return f.read()
+
+
+class ParseTest(unittest.TestCase):
+    def test_standards(self):
+        items = myk_mcp.parse_standards(fixture("standards.html"))
+        self.assertEqual([i["code"] for i in items], ["99UMS0001-3", "99UMS0002-5"])
+        first = items[0]
+        self.assertEqual(first["level"], 3)
+        self.assertEqual(first["revision"], "01")
+        self.assertEqual(first["sector"], "İnşaat")
+        self.assertEqual(first["official_gazette"], "07.05.2019 - 30767 (Mükerrer)")
+        self.assertEqual(first["note"], "Yürürlük süresi uzatıldı.")
+        self.assertTrue(first["pdf"].startswith("https://portal.myk.gov.tr/index.php?option="))
+        self.assertNotIn("&amp;", first["pdf"])
+        self.assertEqual(items[1]["name"], "Katı' Sanatkarı")
+        self.assertIsNone(items[1]["note"])
+
+    def test_qualifications(self):
+        items = myk_mcp.parse_qualifications(fixture("qualifications.html"))
+        self.assertEqual(len(items), 1)
+        q = items[0]
+        self.assertEqual((q["name"], q["level"], q["sector"]), ("Örnek Elemanı", 4, "Bilişim Teknolojileri"))
+        first, second = q["revisions"]
+        self.assertEqual(first["approved"], "26.12.2012 2012/98")
+        self.assertEqual(first["status"], "Tadil Edildi")
+        self.assertEqual(second["approved"], "17.07.2024 2024/140")
+        self.assertEqual(second["certification_bodies"], ["Örnek Belgelendirme A.Ş."])
+        self.assertEqual(second["note"], "Süresi uzatıldı.")
+
+
+class SearchTest(unittest.TestCase):
+    def setUp(self):
+        self.items = myk_mcp.parse_standards(fixture("standards.html"))
+
+    def test_turkish_letters_optional(self):
+        self.assertEqual(myk_mcp.search(self.items, "ornek operator")[1], 1)
+        self.assertEqual(myk_mcp.search(self.items, "ÖRNEK")[1], 1)
+        self.assertEqual(myk_mcp.search(self.items, "insaat")[1], 1)
+
+    def test_filters(self):
+        self.assertEqual(myk_mcp.search(self.items, level=5)[0][0]["code"], "99UMS0002-5")
+        self.assertEqual(myk_mcp.search(self.items, sector="kultur")[1], 1)
+        self.assertEqual(myk_mcp.search(self.items, limit=1)[1], 2)
+
+    def test_dotted_i(self):
+        self.assertEqual(myk_mcp.fold("İSTANBUL ISPARTA"), "istanbul isparta")
+
+
+class ProtocolTest(unittest.TestCase):
+    def run_server(self, *messages):
+        out = io.StringIO()
+        myk_mcp.serve(io.StringIO("\n".join(json.dumps(m) for m in messages) + "\n"), out)
+        return [json.loads(line) for line in out.getvalue().splitlines()]
+
+    def test_handshake_and_list(self):
+        replies = self.run_server(
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+        )
+        self.assertEqual(len(replies), 2)
+        self.assertEqual(replies[0]["result"]["protocolVersion"], "2024-11-05")
+        names = [t["name"] for t in replies[1]["result"]["tools"]]
+        self.assertEqual(names, ["search_standards", "search_qualifications", "read_standard", "read_qualification"])
+
+    def test_tool_call_uses_cached_list(self):
+        with mock.patch.object(myk_mcp, "cached_page", return_value=fixture("standards.html")):
+            reply = self.run_server({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                                     "params": {"name": "search_standards", "arguments": {"query": "katı"}}})[0]
+        data = json.loads(reply["result"]["content"][0]["text"])
+        self.assertEqual(data["total"], 1)
+        self.assertIn("resmi değildir", data["source"])
+
+    def test_errors(self):
+        with mock.patch.object(myk_mcp, "cached_page", return_value=fixture("standards.html")):
+            replies = self.run_server(
+                {"jsonrpc": "2.0", "id": 4, "method": "tools/call",
+                 "params": {"name": "read_standard", "arguments": {"code": "00UMS0000-0"}}},
+                {"jsonrpc": "2.0", "id": 5, "method": "resources/list"},
+            )
+        self.assertTrue(replies[0]["result"]["isError"])
+        self.assertEqual(replies[1]["error"]["code"], -32601)
+
+    def test_long_text_is_paged(self):
+        text = myk_mcp.page_of("a" * 50, 0, 20)
+        self.assertTrue(text.startswith("a" * 20))
+        self.assertIn("offset=20", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
