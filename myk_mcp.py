@@ -156,7 +156,8 @@ def search(items, query="", level=None, sector=None, limit=20):
 
 
 def pdf_text(url):
-    tool = shutil.which("pdftotext")
+    tool = shutil.which("pdftotext") or next(
+        (p for p in ("/opt/homebrew/bin/pdftotext", "/usr/local/bin/pdftotext") if os.path.exists(p)), None)
     if not tool:
         raise RuntimeError("pdftotext bulunamadı (poppler). PDF'i şuradan açabilirsiniz: " + url)
     data = fetch(url, timeout=120)
