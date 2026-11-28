@@ -17,7 +17,7 @@ import time
 import urllib.parse
 import urllib.request
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 PORTAL = "https://portal.myk.gov.tr"
 STANDARDS_URL = PORTAL + "/index.php?option=com_meslek_std_taslak&view=taslak_listesi_yeni&msd=2"
@@ -32,12 +32,13 @@ SOURCE_NOTE = ("Kaynak: Mesleki Yeterlilik Kurumu (portal.myk.gov.tr). Bu sunucu
 _last_request = 0.0
 
 
-def fetch(url, timeout=60):
+def fetch(url, timeout=60, data=None):
     global _last_request
     wait = MIN_GAP - (time.time() - _last_request)
     if wait > 0:
         time.sleep(wait)
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    body = urllib.parse.urlencode(data).encode() if data else None
+    req = urllib.request.Request(url, data=body, headers={"User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.read()
@@ -45,13 +46,13 @@ def fetch(url, timeout=60):
         _last_request = time.time()
 
 
-def cached_page(name, url, max_age=None):
+def cached_page(name, url, max_age=None, data=None):
     max_age = LIST_MAX_AGE if max_age is None else max_age
     path = os.path.join(CACHE_DIR, name)
     if os.path.exists(path) and time.time() - os.path.getmtime(path) < max_age:
         with open(path, encoding="utf-8") as f:
             return f.read()
-    text = fetch(url).decode("utf-8", "replace")
+    text = fetch(url, data=data).decode("utf-8", "replace")
     os.makedirs(CACHE_DIR, exist_ok=True)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
@@ -154,7 +155,7 @@ def fold(text):
     return (text or "").translate(_TR_LOWER).lower().translate(_ASCII)
 
 
-def search(items, query="", level=None, sector=None, limit=20):
+def search(items, query="", level=None, sector=None, limit=20, keep=None):
     words = fold(query).split()
     hits = []
     for item in items:
@@ -164,6 +165,8 @@ def search(items, query="", level=None, sector=None, limit=20):
         if level is not None and item.get("level") != int(level):
             continue
         if sector and fold(sector) not in fold(item.get("sector")):
+            continue
+        if keep and not keep(item):
             continue
         hits.append(item)
     return hits[:limit], len(hits)
@@ -221,8 +224,41 @@ def standards():
     return parse_standards(cached_page("standards.html", STANDARDS_URL))
 
 
+_FORM_DEFAULTS = {"tehlikeli": "2", "meslekiyeterlik": "2", "dijital": "2", "yesil": "2"}
+_LABELS = {
+    "ek1": "Zorunlu: 5544 sayılı Kanun ek madde 1 (tehlikeli ve çok tehlikeli işler)",
+    "other": "Zorunlu: diğer mevzuat",
+}
+REQUIRED_NOTE = (
+    "5544 sayılı Kanun ek madde 1: Bakanlık tebliğinde sayılan tehlikeli ve çok tehlikeli mesleklerde "
+    "MYK belgesi olmayan kişi çalıştırılamaz. Ustalık belgesi olanlar ve ilgili alanda mesleki ve teknik "
+    "eğitim diploması olanlar muaftır. Metin: https://www.mevzuat.gov.tr/MevzuatMetin/1.5.5544.pdf")
+
+
+def filtered_codes(name, fields):
+    data = dict(_FORM_DEFAULTS, **fields)
+    page = cached_page(name, QUALIFICATIONS_URL, data=data)
+    return set(re.findall(r'data-yetAdiSearchId="(\d+UY[^"]+)"', page))
+
+
+def mark_requirements(items):
+    try:
+        ek1 = filtered_codes("q_required_ek1.html", {"yeterlilik_belge_zorunluluk_durum": "1"})
+        other = filtered_codes("q_required_other.html", {"yeterlilik_belge_zorunluluk_durum_diger": "1"})
+        hazardous = filtered_codes("q_hazardous.html", {"tehlikeli": "1"})
+    except OSError:
+        for item in items:
+            item["certificate_required"] = item["hazardous"] = None
+        return items
+    for item in items:
+        code = item["code"]
+        item["certificate_required"] = _LABELS["ek1"] if code in ek1 else _LABELS["other"] if code in other else None
+        item["hazardous"] = code in hazardous
+    return items
+
+
 def qualifications():
-    return parse_qualifications(cached_page("qualifications.html", QUALIFICATIONS_URL))
+    return mark_requirements(parse_qualifications(cached_page("qualifications.html", QUALIFICATIONS_URL)))
 
 
 def find(items, code):
@@ -248,9 +284,21 @@ def tool_search_standards(args):
 
 
 def tool_search_qualifications(args):
+    want_required, want_hazardous = args.get("certificate_required"), args.get("hazardous")
+
+    def keep(item):
+        if want_required is not None and bool(item.get("certificate_required")) != bool(want_required):
+            return False
+        if want_hazardous is not None and item.get("hazardous") != bool(want_hazardous):
+            return False
+        return True
+
     hits, total = search(qualifications(), args.get("query", ""), args.get("level"), args.get("sector"),
-                         int(args.get("limit", 20)))
-    return {"total": total, "results": hits, "source": SOURCE_NOTE}
+                         int(args.get("limit", 20)), keep)
+    out = {"total": total, "results": hits, "source": SOURCE_NOTE}
+    if any(h.get("certificate_required") for h in hits) or want_required:
+        out["about_required"] = REQUIRED_NOTE
+    return out
 
 
 def document(code, revision=None):
@@ -330,8 +378,14 @@ TOOLS = {
         "inputSchema": {"type": "object", "properties": _FILTERS},
     }),
     "search_qualifications": (tool_search_qualifications, {
-        "description": "MYK ulusal yeterliliklerinde arar. Revizyonları, onay tarihlerini, yetkili belgelendirme kuruluşlarını (telefon ve belge ücretiyle) ve PDF linklerini döner.",
-        "inputSchema": {"type": "object", "properties": _FILTERS},
+        "description": "MYK ulusal yeterliliklerinde arar. Belgenin zorunlu olup olmadığını, tehlikeli iş sayılıp "
+                       "sayılmadığını, revizyonları, onay tarihlerini, yetkili belgelendirme kuruluşlarını (telefon ve "
+                       "belge ücretiyle) ve PDF linklerini döner.",
+        "inputSchema": {"type": "object", "properties": dict(_FILTERS, **{
+            "certificate_required": {"type": "boolean",
+                                     "description": "true: yalnız MYK belgesi zorunlu olanlar; false: zorunlu olmayanlar"},
+            "hazardous": {"type": "boolean", "description": "true: yalnız tehlikeli iş sayılanlar"},
+        })},
     }),
     "read_standard": (tool_read_standard, {
         "description": "Bir ulusal meslek standardının PDF metnini getirir (örnek kod: 13UMS0383-3). Uzun metinler parça parça gelir.",

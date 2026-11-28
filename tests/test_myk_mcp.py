@@ -103,6 +103,50 @@ class DocumentTest(unittest.TestCase):
                 myk_mcp.pdf_text("v")
 
 
+class RequirementTest(unittest.TestCase):
+    def pages(self, name, url, max_age=None, data=None):
+        if name == "qualifications.html":
+            return fixture("qualifications.html")
+        if name == "q_required_ek1.html":
+            return '<tr data-yetAdiSearchId="99UY0001-4">'
+        return ""
+
+    def test_marks_and_filters(self):
+        with mock.patch.object(myk_mcp, "cached_page", side_effect=self.pages):
+            item = myk_mcp.qualifications()[0]
+            self.assertIn("ek madde 1", item["certificate_required"])
+            self.assertFalse(item["hazardous"])
+            out = myk_mcp.tool_search_qualifications({"certificate_required": True})
+            self.assertEqual(out["total"], 1)
+            self.assertIn("Ustalık belgesi", out["about_required"])
+            self.assertEqual(myk_mcp.tool_search_qualifications({"hazardous": True})["total"], 0)
+            self.assertEqual(myk_mcp.tool_search_qualifications({"certificate_required": False})["total"], 0)
+
+    def test_post_fields_sent(self):
+        seen = {}
+
+        def pages(name, url, max_age=None, data=None):
+            seen[name] = data
+            return self.pages(name, url)
+
+        with mock.patch.object(myk_mcp, "cached_page", side_effect=pages):
+            myk_mcp.qualifications()
+        self.assertEqual(seen["q_required_ek1.html"]["yeterlilik_belge_zorunluluk_durum"], "1")
+        self.assertEqual(seen["q_hazardous.html"]["tehlikeli"], "1")
+        self.assertIsNone(seen["qualifications.html"])
+
+    def test_portal_error_keeps_search_working(self):
+        def pages(name, url, max_age=None, data=None):
+            if data:
+                raise OSError("timeout")
+            return fixture("qualifications.html")
+
+        with mock.patch.object(myk_mcp, "cached_page", side_effect=pages):
+            item = myk_mcp.qualifications()[0]
+        self.assertIsNone(item["certificate_required"])
+        self.assertIsNone(item["hazardous"])
+
+
 class ProtocolTest(unittest.TestCase):
     def run_server(self, *messages):
         out = io.StringIO()
