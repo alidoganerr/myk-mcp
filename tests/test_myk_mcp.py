@@ -40,7 +40,11 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(first["approved"], "26.12.2012 2012/98")
         self.assertEqual(first["status"], "Tadil Edildi")
         self.assertEqual(second["approved"], "17.07.2024 2024/140")
-        self.assertEqual(second["certification_bodies"], ["Örnek Belgelendirme A.Ş."])
+        self.assertEqual(second["certification_bodies"], [
+            {"name": "Örnek Belgelendirme A.Ş.", "phone": "(000) 000-0000", "fee": "1.500,00 TL",
+             "fee_date": "16/07/2026"},
+            {"name": "Ücretsiz Kuruluş", "phone": None, "fee": None, "fee_date": None},
+        ])
         self.assertEqual(second["note"], "Süresi uzatıldı.")
 
 
@@ -62,6 +66,43 @@ class SearchTest(unittest.TestCase):
         self.assertEqual(myk_mcp.fold("İSTANBUL ISPARTA"), "istanbul isparta")
 
 
+class DocumentTest(unittest.TestCase):
+    TEXT = "\n".join([
+        "GİRİŞ", "Bu yeterlilik sınavı iki bölümden oluşur.", "", "Teorik sınav", "Soru sayısı 20",
+        "", "", "İŞ SAĞLIĞI VE GÜVENLİĞİ", "Kişisel koruyucu donanım kullanır.", "Son satır",
+    ])
+
+    def test_passages_find_words_across_lines(self):
+        shown, total = myk_mcp.passages(self.TEXT, "teorik sinav", context=0)
+        self.assertEqual(total, 1)
+        self.assertIn("Teorik sınav", shown[0])
+
+    def test_passages_merge_and_count(self):
+        shown, total = myk_mcp.passages(self.TEXT, "sınav")
+        self.assertEqual(total, 1)
+        self.assertTrue(shown[0].startswith("[satır 1]"))
+
+    def test_dotted_capitals_match(self):
+        self.assertEqual(myk_mcp.passages(self.TEXT, "is sagligi")[1], 1)
+
+    def test_no_match(self):
+        self.assertEqual(myk_mcp.passages(self.TEXT, "kaynak"), ([], 0))
+
+    def test_pdf_text_is_cached(self):
+        myk_mcp._pdf_cache.clear()
+        with mock.patch.object(myk_mcp, "fetch", return_value=b"%PDF-1.5 x") as fetch, \
+                mock.patch.object(myk_mcp, "extract", return_value="a\f\n\n\n\nb  "):
+            self.assertEqual(myk_mcp.pdf_text("u"), "a\n\nb")
+            myk_mcp.pdf_text("u")
+        self.assertEqual(fetch.call_count, 1)
+
+    def test_not_a_pdf(self):
+        myk_mcp._pdf_cache.clear()
+        with mock.patch.object(myk_mcp, "fetch", return_value=b"<html>"):
+            with self.assertRaises(RuntimeError):
+                myk_mcp.pdf_text("v")
+
+
 class ProtocolTest(unittest.TestCase):
     def run_server(self, *messages):
         out = io.StringIO()
@@ -77,7 +118,8 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(len(replies), 2)
         self.assertEqual(replies[0]["result"]["protocolVersion"], "2024-11-05")
         names = [t["name"] for t in replies[1]["result"]["tools"]]
-        self.assertEqual(names, ["search_standards", "search_qualifications", "read_standard", "read_qualification"])
+        self.assertEqual(names, ["search_standards", "search_qualifications", "read_standard", "search_document",
+                                 "read_qualification"])
 
     def test_tool_call_uses_cached_list(self):
         with mock.patch.object(myk_mcp, "cached_page", return_value=fixture("standards.html")):

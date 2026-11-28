@@ -1,37 +1,38 @@
 # myk-mcp
 
-Mesleki Yeterlilik Kurumu'nun (MYK) ulusal meslek standartlarını ve ulusal yeterliliklerini, MCP destekleyen bir asistanın (Claude gibi) içinden aramak ve okumak için küçük bir sunucu.
+[![test](https://github.com/alidoganerr/myk-mcp/actions/workflows/test.yml/badge.svg)](https://github.com/alidoganerr/myk-mcp/actions/workflows/test.yml) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+Mesleki Yeterlilik Kurumu'nun (MYK) ulusal meslek standartlarını ve ulusal yeterliliklerini Claude gibi MCP destekleyen bir asistanın içinden aramak ve okumak için küçük bir sunucu.
 
 Resmi değildir, MYK ile bağı yoktur. Bu repo veri tutmaz; sunucu her istekte portal.myk.gov.tr'den çeker. Bağlayıcı metin, MYK'nın yayımladığı PDF'tir.
+
+## Ne sorulabilir
+
+- "Yazılım geliştirici için seviye 5 meslek standardı var mı, hangi görevleri sayıyor?"
+- "Aşçı seviye 4 belgesini hangi kuruluşlar veriyor, ücretleri ne kadar?"
+- "Bu yeterliliğin teorik sınavında kaç soru var, süre ne kadar?"
+- "İnşaat sektöründe seviye 3 standartları listele."
 
 ## Araçlar
 
 | Araç | Ne yapar |
 |---|---|
 | `search_standards` | Meslek standartlarında ad, kod ya da sektöre göre arar; seviye ve sektörle süzülebilir. Resmi Gazete tarihi ve PDF linki döner. |
-| `search_qualifications` | Yeterliliklerde arar. Revizyonları, onay tarihlerini ve yetkili belgelendirme kuruluşlarını döner. |
+| `search_qualifications` | Yeterliliklerde arar. Revizyonları, onay tarihlerini, yetkili belgelendirme kuruluşlarını, telefonlarını ve belge ücretlerini döner. |
+| `search_document` | Bir standardın ya da yeterliliğin PDF'inde kelime arar, geçtiği yerleri çevresiyle getirir. Bütün metni okumadan "sınav", "iş sağlığı" gibi bir konuyu bulmak için. |
 | `read_standard` | Bir standardın PDF metnini getirir, örneğin `13UMS0343-5`. |
 | `read_qualification` | Bir yeterliliğin PDF metnini getirir; revizyon verilmezse en sonuncusunu. |
 
 Aramada Türkçe karakter şart değil: "asci" ile "aşçı" aynı sonucu verir. Uzun PDF metinleri parça parça gelir, devamı `offset` ile istenir.
 
-Örnek soru: "Yazılım geliştirici için seviye 5 meslek standardı var mı, hangi görevleri sayıyor?"
-
 ## Kurulum
 
-Python 3.9 ya da üstü yeterli, başka paket gerekmiyor. PDF'ten metin almak için poppler'ın `pdftotext` aracı lazım:
-
-```
-brew install poppler          # macOS
-sudo apt install poppler-utils  # Debian, Ubuntu
-```
-
-`pdftotext` yoksa arama yine çalışır, okuma araçları PDF linkini verir.
+[uv](https://docs.astral.sh/uv/) kuruluysa ayrıca bir şey indirmek gerekmiyor.
 
 Claude Code:
 
 ```
-claude mcp add myk -- python3 /tam/yol/myk_mcp.py
+claude mcp add myk -- uvx --from git+https://github.com/alidoganerr/myk-mcp myk-mcp
 ```
 
 Claude Desktop (`claude_desktop_config.json`):
@@ -39,16 +40,28 @@ Claude Desktop (`claude_desktop_config.json`):
 ```json
 {
   "mcpServers": {
-    "myk": {"command": "python3", "args": ["/tam/yol/myk_mcp.py"]}
+    "myk": {
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/alidoganerr/myk-mcp", "myk-mcp"]
+    }
   }
 }
 ```
 
+uv yoksa pipx ile kurup komutun tam yolunu verin:
+
+```
+pipx install git+https://github.com/alidoganerr/myk-mcp
+claude mcp add myk -- ~/.local/bin/myk-mcp
+```
+
+Tek dosyayı indirip `python3 myk_mcp.py` ile de çalışır (Python 3.9+). Bu durumda PDF okumak için `pip install pypdf` ya da poppler'ın `pdftotext` aracı gerekir; ikisi de yoksa arama çalışır, okuma araçları PDF linkini verir.
+
 ## Nasıl çalışıyor
 
-Standart ve yeterlilik listeleri portalda birer sayfa. Sunucu bu iki sayfayı günde en fazla bir kez indirip `~/.cache/myk-mcp` altında tutuyor (`MYK_MCP_CACHE` ile değiştirilebilir). PDF'ler istek gelince indirilip okunuyor, diske yazılmıyor. İki istek arasında en az bir saniye bekleniyor.
+Standart ve yeterlilik listeleri portalda birer sayfa. Sunucu bu iki sayfayı günde en fazla bir kez indirip `~/.cache/myk-mcp` altında tutuyor (`MYK_MCP_CACHE` ile değiştirilebilir). PDF'ler istek gelince indiriliyor ve yalnız sunucu açıkken bellekte duruyor, diske yazılmıyor. İki istek arasında en az bir saniye bekleniyor.
 
-Portal sayfalarının yapısı değişirse ayrıştırma bozulur. Testler `tests/` altındaki uydurma örnek HTML'lerle çalışıyor; repoda MYK verisi yok.
+Portal sayfalarının yapısı değişirse ayrıştırma bozulur. Testler `tests/` altındaki uydurma örnek HTML'lerle çalışıyor; repoda MYK verisi yok. `python3 myk_mcp.py --check` portalı bir kez okuyup kaç standart ve yeterlilik bulduğunu yazar; GitHub'da haftada bir çalışıyor.
 
 ```
 python3 -m unittest discover -s tests
@@ -56,6 +69,10 @@ python3 -m unittest discover -s tests
 
 ## Haklar
 
-Meslek standartları Resmi Gazete'de yayımlanıyor, yeterlilikler MYK Yönetim Kurulu kararıyla onaylanıyor. Metinlerin hakları MYK'ya ait; sunucu onları yalnızca kullanıcının isteği üzerine portaldan getiriyor ve her sonuçta kaynağı gösteriyor.
+Meslek standartları Resmi Gazete'de yayımlanıyor, yeterlilikler MYK Yönetim Kurulu kararıyla onaylanıyor. Metinlerin hakları MYK'ya ait; sunucu onları yalnız kullanıcının isteği üzerine portaldan getiriyor ve her sonuçta kaynağı gösteriyor.
 
 Kod MIT lisanslı.
+
+## In English
+
+An MCP server for searching and reading Turkey's national occupational standards and qualifications published by MYK (Vocational Qualifications Authority). Unofficial; it fetches from portal.myk.gov.tr on request and stores no MYK data. The documents are in Turkish.
