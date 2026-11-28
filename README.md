@@ -4,7 +4,7 @@
 
 Mesleki Yeterlilik Kurumu'nun (MYK) ulusal meslek standartlarını ve ulusal yeterliliklerini Claude gibi MCP destekleyen bir asistanın içinden aramak ve okumak için küçük bir sunucu.
 
-Resmi değildir, MYK ile bağı yoktur. Bu repo veri tutmaz; sunucu her istekte portal.myk.gov.tr'den çeker. Bağlayıcı metin, MYK'nın yayımladığı PDF'tir.
+Resmi değildir, MYK ile bağı yoktur. Repoda MYK verisi yok; sunucu verileri portal.myk.gov.tr'den alıyor. Bağlayıcı metin, MYK'nın yayımladığı PDF'tir.
 
 ## Ne sorulabilir
 
@@ -66,7 +66,7 @@ Tek dosyayı indirip `python3 myk_mcp.py` ile de çalışır (Python 3.9+). Bu d
 
 ## Nasıl çalışıyor
 
-Standart ve yeterlilik listeleri portalda birer sayfa. Sunucu bu iki sayfayı ve zorunluluk ile tehlikeli iş listelerini günde en fazla bir kez indirip `~/.cache/myk-mcp` altında tutuyor (`MYK_MCP_CACHE` ile değiştirilebilir). PDF'ler istek gelince indiriliyor ve yalnız sunucu açıkken bellekte duruyor, diske yazılmıyor. İki istek arasında en az bir saniye bekleniyor.
+Standart ve yeterlilik listeleri portalda birer sayfa. Sunucu bu iki sayfayı ve zorunluluk ile tehlikeli iş listelerini günde en fazla bir kez indirip `~/.cache/myk-mcp` altında tutuyor (`MYK_MCP_CACHE` ile değiştirilebilir). PDF'ler istek gelince indiriliyor ve yalnız sunucu açıkken bellekte duruyor, kalıcı olarak diske yazılmıyor. İki istek arasında en az bir saniye bekleniyor.
 
 Portal sayfalarının yapısı değişirse ayrıştırma bozulur. Testler `tests/` altındaki uydurma örnek HTML'lerle çalışıyor; repoda MYK verisi yok. `python3 myk_mcp.py --check` portalı bir kez okuyup kaç standart ve yeterlilik bulduğunu yazar; GitHub'da haftada bir çalışıyor.
 
@@ -82,4 +82,4 @@ Kod MIT lisanslı.
 
 ## In English
 
-An MCP server for searching and reading Turkey's national occupational standards and qualifications published by MYK (Vocational Qualifications Authority). Unofficial; it fetches from portal.myk.gov.tr on request and stores no MYK data. The documents are in Turkish.
+An MCP server for searching and reading Turkey's national occupational standards and qualifications published by MYK (Vocational Qualifications Authority). Unofficial; it fetches from portal.myk.gov.tr on request, keeps the two lists in a local cache for a day, and the repo itself contains no MYK data. The documents are in Turkish.

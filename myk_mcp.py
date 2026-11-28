@@ -363,7 +363,7 @@ def tool_search_document(args):
 
 _FILTERS = {
     "query": {"type": "string", "description": "Ad, kod ya da sektörde geçen kelimeler. Türkçe karakter şart değil."},
-    "level": {"type": "integer", "description": "Seviye (2-8)"},
+    "level": {"type": "integer", "description": "Seviye, örneğin 4"},
     "sector": {"type": "string", "description": "Sektör adı ya da bir kısmı"},
     "limit": {"type": "integer", "description": "En fazla kaç sonuç (varsayılan 20)"},
 }
@@ -388,7 +388,7 @@ TOOLS = {
         })},
     }),
     "read_standard": (tool_read_standard, {
-        "description": "Bir ulusal meslek standardının PDF metnini getirir (örnek kod: 13UMS0383-3). Uzun metinler parça parça gelir.",
+        "description": "Bir ulusal meslek standardının PDF metnini getirir (örnek kod: 13UMS0343-5). Uzun metinler parça parça gelir.",
         "inputSchema": {"type": "object", "required": ["code"],
                         "properties": {"code": {"type": "string"}, **_PAGING}},
     }),
