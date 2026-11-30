@@ -272,14 +272,19 @@ def date_of(text):
 
 
 def in_progress():
-    out = []
+    out, missing = [], []
     for value, stage in STAGES.items():
-        page = cached_page("q_stage_%s.html" % value, QUALIFICATIONS_URL, data=dict(_FORM_DEFAULTS, durum_id=value))
+        try:
+            page = cached_page("q_stage_%s.html" % value, QUALIFICATIONS_URL,
+                               data=dict(_FORM_DEFAULTS, durum_id=value))
+        except OSError:
+            missing.append(stage)
+            continue
         for item in parse_qualifications(page):
             rev = item["revisions"][-1] if item["revisions"] else {}
             out.append({"code": item["code"], "name": item["name"], "level": item["level"], "sector": item["sector"],
-                        "revision": rev.get("revision"), "stage": stage})
-    return out
+                        "revision_under_review": rev.get("revision"), "stage": stage})
+    return out, missing
 
 
 def qualifications():
@@ -329,29 +334,40 @@ def tool_search_qualifications(args):
 def tool_recent_changes(args):
     days = int(args.get("days", 90))
     kind = args.get("kind", "all")
+    if kind not in ("all", "standards", "qualifications", "in_progress"):
+        raise ValueError("kind şunlardan biri olmalı: all, standards, qualifications, in_progress")
+    if days < 1:
+        raise ValueError("days en az 1 olmalı")
     since = today() - datetime.timedelta(days=days)
     out = {"since": since.isoformat(), "source": SOURCE_NOTE}
     if kind in ("all", "standards"):
-        rows = []
+        rows, newest = [], None
         for item in standards():
             day = date_of(item["official_gazette"])
+            if day:
+                newest = max(newest or day, day)
             if day and day >= since:
                 rows.append((day, item))
         out["standards"] = [i for _, i in sorted(rows, key=lambda r: r[0], reverse=True)]
+        out["latest_standard_gazette"] = newest.isoformat() if newest else None
     if kind in ("all", "qualifications"):
-        rows = []
-        for item in qualifications():
+        rows, newest = [], None
+        for item in parse_qualifications(cached_page("qualifications.html", QUALIFICATIONS_URL)):
             dated = [(date_of(r["approved"]), r) for r in item["revisions"] if date_of(r["approved"])]
             if not dated:
                 continue
-            day, rev = max(dated, key=lambda d: d[0])
+            day, rev = max(dated, key=lambda d: (d[0], d[1]["revision"]))
+            newest = max(newest or day, day)
             if day >= since:
                 rows.append((day, {"code": item["code"], "name": item["name"], "level": item["level"],
                                    "sector": item["sector"], "revision": rev["revision"],
                                    "approved": rev["approved"], "pdf": rev["pdf"]}))
         out["qualifications"] = [i for _, i in sorted(rows, key=lambda r: r[0], reverse=True)]
+        out["latest_qualification_approval"] = newest.isoformat() if newest else None
     if kind in ("all", "in_progress"):
-        out["in_progress"] = in_progress()
+        out["in_progress"], missing = in_progress()
+        if missing:
+            out["in_progress_unavailable"] = missing
     return out
 
 
@@ -442,8 +458,9 @@ TOOLS = {
         })},
     }),
     "recent_changes": (tool_recent_changes, {
-        "description": "Son günlerde Resmi Gazete'de yayımlanan meslek standartlarını, onaylanan ya da revize edilen "
-                       "yeterlilikleri ve şu an güncellenmekte olan yeterlilikleri (hangi onay aşamasında olduklarıyla) döner.",
+        "description": "Son 90 günde (ya da days ile verilen sürede) Resmi Gazete'de yayımlanan meslek standartlarını, "
+                       "onaylanan ya da revize edilen yeterlilikleri ve şu an revizyonu süren yeterlilikleri (hangi onay "
+                       "aşamasında olduklarıyla) döner. Liste boşsa en son yayım ve onay tarihleri de verilir.",
         "inputSchema": {"type": "object", "properties": {
             "days": {"type": "integer", "description": "Kaç gün geriye bakılsın (varsayılan 90)"},
             "kind": {"type": "string", "enum": ["all", "standards", "qualifications", "in_progress"],

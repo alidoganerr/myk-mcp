@@ -1,3 +1,4 @@
+import datetime
 import io
 import json
 import os
@@ -169,7 +170,6 @@ class RecentTest(unittest.TestCase):
             return myk_mcp.tool_recent_changes(args)
 
     def test_window(self):
-        import datetime
         out = self.run_tool(datetime.date(2026, 9, 1), days=30)
         self.assertEqual([s["code"] for s in out["standards"]], ["99UMS0002-5"])
         self.assertEqual(out["qualifications"], [])
@@ -177,19 +177,42 @@ class RecentTest(unittest.TestCase):
         self.assertEqual([q["revision"] for q in out["qualifications"]], ["99UY0001-4/02"])
 
     def test_in_progress(self):
-        import datetime
         out = self.run_tool(datetime.date(2026, 9, 1), kind="in_progress")
         self.assertEqual(set(out), {"since", "source", "in_progress"})
         row = out["in_progress"][0]
-        self.assertEqual((row["code"], row["stage"], row["revision"]),
+        self.assertEqual((row["code"], row["stage"], row["revision_under_review"]),
                          ("99UY0009-3", "Görüş Değerlendirme Aşamasında", "99UY0009-3/01"))
+
+    def test_one_stage_failing_keeps_the_rest(self):
+        def pages(name, url, max_age=None, data=None):
+            if name == "q_stage_2.html":
+                raise OSError("timeout")
+            return self.pages(name, url, max_age, data)
+
+        with mock.patch.object(myk_mcp, "cached_page", side_effect=pages), \
+                mock.patch.object(myk_mcp, "today", return_value=datetime.date(2026, 9, 1)):
+            out = myk_mcp.tool_recent_changes({})
+        self.assertEqual(out["in_progress_unavailable"], ["Sektör Komitesinde"])
+        self.assertEqual(len(out["in_progress"]), 1)
+        self.assertEqual(len(out["standards"]), 1)
+
+    def test_empty_window_reports_latest_dates(self):
+        out = self.run_tool(datetime.date(2026, 9, 1), days=1)
+        self.assertEqual(out["standards"], [])
+        self.assertEqual(out["latest_standard_gazette"], "2026-08-23")
+        self.assertEqual(out["latest_qualification_approval"], "2024-07-17")
+
+    def test_bad_arguments(self):
+        with self.assertRaises(ValueError):
+            self.run_tool(datetime.date(2026, 9, 1), kind="bogus")
+        with self.assertRaises(ValueError):
+            self.run_tool(datetime.date(2026, 9, 1), days=0)
 
     def test_folder_link_is_not_a_pdf(self):
         item = myk_mcp.parse_qualifications(self.STAGE_ROW)[0]
         self.assertIsNone(item["revisions"][0]["pdf"])
 
     def test_date_of(self):
-        import datetime
         self.assertEqual(myk_mcp.date_of("07.05.2019 - 30767 (Mükerrer)"), datetime.date(2019, 5, 7))
         self.assertIsNone(myk_mcp.date_of(None))
 
