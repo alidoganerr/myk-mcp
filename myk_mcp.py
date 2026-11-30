@@ -4,6 +4,7 @@ Unofficial. Data is fetched from portal.myk.gov.tr when asked for and is not sto
 """
 
 import collections
+import datetime
 import html
 import io
 import json
@@ -17,7 +18,7 @@ import time
 import urllib.parse
 import urllib.request
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 PORTAL = "https://portal.myk.gov.tr"
 STANDARDS_URL = PORTAL + "/index.php?option=com_meslek_std_taslak&view=taslak_listesi_yeni&msd=2"
@@ -132,7 +133,7 @@ def parse_qualifications(page):
             "status": clean(status.group(1)) if status else None,
             "note": clean(note.group(1)) if note else None,
             "certification_bodies": [body(*b) for b in bodies],
-            "pdf": absolute(pdf.group(1)) if pdf else None,
+            "pdf": absolute(pdf.group(1)) if pdf and not pdf.group(1).split("&")[0].endswith("%2F") else None,
         })
     return list(by_code.values())
 
@@ -257,6 +258,30 @@ def mark_requirements(items):
     return items
 
 
+STAGES = {"2": "Sektör Komitesinde", "4": "Görüş Aşamasında", "5": "Görüş Değerlendirme Aşamasında",
+          "7": "Yönetim Kurulu Aşamasında"}
+
+
+def today():
+    return datetime.date.today()
+
+
+def date_of(text):
+    m = re.search(r"(\d{1,2})\.(\d{1,2})\.(\d{4})", text or "")
+    return datetime.date(int(m.group(3)), int(m.group(2)), int(m.group(1))) if m else None
+
+
+def in_progress():
+    out = []
+    for value, stage in STAGES.items():
+        page = cached_page("q_stage_%s.html" % value, QUALIFICATIONS_URL, data=dict(_FORM_DEFAULTS, durum_id=value))
+        for item in parse_qualifications(page):
+            rev = item["revisions"][-1] if item["revisions"] else {}
+            out.append({"code": item["code"], "name": item["name"], "level": item["level"], "sector": item["sector"],
+                        "revision": rev.get("revision"), "stage": stage})
+    return out
+
+
 def qualifications():
     return mark_requirements(parse_qualifications(cached_page("qualifications.html", QUALIFICATIONS_URL)))
 
@@ -298,6 +323,35 @@ def tool_search_qualifications(args):
     out = {"total": total, "results": hits, "source": SOURCE_NOTE}
     if any(h.get("certificate_required") for h in hits) or want_required:
         out["about_required"] = REQUIRED_NOTE
+    return out
+
+
+def tool_recent_changes(args):
+    days = int(args.get("days", 90))
+    kind = args.get("kind", "all")
+    since = today() - datetime.timedelta(days=days)
+    out = {"since": since.isoformat(), "source": SOURCE_NOTE}
+    if kind in ("all", "standards"):
+        rows = []
+        for item in standards():
+            day = date_of(item["official_gazette"])
+            if day and day >= since:
+                rows.append((day, item))
+        out["standards"] = [i for _, i in sorted(rows, key=lambda r: r[0], reverse=True)]
+    if kind in ("all", "qualifications"):
+        rows = []
+        for item in qualifications():
+            dated = [(date_of(r["approved"]), r) for r in item["revisions"] if date_of(r["approved"])]
+            if not dated:
+                continue
+            day, rev = max(dated, key=lambda d: d[0])
+            if day >= since:
+                rows.append((day, {"code": item["code"], "name": item["name"], "level": item["level"],
+                                   "sector": item["sector"], "revision": rev["revision"],
+                                   "approved": rev["approved"], "pdf": rev["pdf"]}))
+        out["qualifications"] = [i for _, i in sorted(rows, key=lambda r: r[0], reverse=True)]
+    if kind in ("all", "in_progress"):
+        out["in_progress"] = in_progress()
     return out
 
 
@@ -386,6 +440,15 @@ TOOLS = {
                                      "description": "true: yalnız MYK belgesi zorunlu olanlar; false: zorunlu olmayanlar"},
             "hazardous": {"type": "boolean", "description": "true: yalnız tehlikeli iş sayılanlar"},
         })},
+    }),
+    "recent_changes": (tool_recent_changes, {
+        "description": "Son günlerde Resmi Gazete'de yayımlanan meslek standartlarını, onaylanan ya da revize edilen "
+                       "yeterlilikleri ve şu an güncellenmekte olan yeterlilikleri (hangi onay aşamasında olduklarıyla) döner.",
+        "inputSchema": {"type": "object", "properties": {
+            "days": {"type": "integer", "description": "Kaç gün geriye bakılsın (varsayılan 90)"},
+            "kind": {"type": "string", "enum": ["all", "standards", "qualifications", "in_progress"],
+                     "description": "Yalnız birini istemek için (varsayılan all)"},
+        }},
     }),
     "read_standard": (tool_read_standard, {
         "description": "Bir ulusal meslek standardının PDF metnini getirir (örnek kod: 13UMS0343-5). Uzun metinler parça parça gelir.",

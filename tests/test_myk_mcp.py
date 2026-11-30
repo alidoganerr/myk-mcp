@@ -147,6 +147,53 @@ class RequirementTest(unittest.TestCase):
         self.assertIsNone(item["hazardous"])
 
 
+class RecentTest(unittest.TestCase):
+    STAGE_ROW = ('<tr data-yetAdiSearchId="99UY0009-3"><td rowspan="1">1</td><td rowspan="1">99UY0009-3</td>'
+                 '<td id="yeterlilikAdiSearch" data-yeterlilikAdiSearch="99UY0009-3" rowspan="1">Taslak Elemanı</td>'
+                 '<td align="center" rowspan="1">3</td><td rowspan="1">Enerji</td><td>99UY0009-3/01</td>'
+                 '<td></td><td>01.01.2020<br>2020/1</td>'
+                 '<td><a href="/index.php?dl=Yeterlilik%2F9%2F&amp;fileName=x&amp;option=com_yeterlilik">pdf</a></td></tr>')
+
+    def pages(self, name, url, max_age=None, data=None):
+        if name == "standards.html":
+            return fixture("standards.html")
+        if name == "qualifications.html":
+            return fixture("qualifications.html")
+        if name == "q_stage_5.html":
+            return self.STAGE_ROW
+        return ""
+
+    def run_tool(self, day, **args):
+        with mock.patch.object(myk_mcp, "cached_page", side_effect=self.pages), \
+                mock.patch.object(myk_mcp, "today", return_value=day):
+            return myk_mcp.tool_recent_changes(args)
+
+    def test_window(self):
+        import datetime
+        out = self.run_tool(datetime.date(2026, 9, 1), days=30)
+        self.assertEqual([s["code"] for s in out["standards"]], ["99UMS0002-5"])
+        self.assertEqual(out["qualifications"], [])
+        out = self.run_tool(datetime.date(2024, 8, 1), days=30)
+        self.assertEqual([q["revision"] for q in out["qualifications"]], ["99UY0001-4/02"])
+
+    def test_in_progress(self):
+        import datetime
+        out = self.run_tool(datetime.date(2026, 9, 1), kind="in_progress")
+        self.assertEqual(set(out), {"since", "source", "in_progress"})
+        row = out["in_progress"][0]
+        self.assertEqual((row["code"], row["stage"], row["revision"]),
+                         ("99UY0009-3", "Görüş Değerlendirme Aşamasında", "99UY0009-3/01"))
+
+    def test_folder_link_is_not_a_pdf(self):
+        item = myk_mcp.parse_qualifications(self.STAGE_ROW)[0]
+        self.assertIsNone(item["revisions"][0]["pdf"])
+
+    def test_date_of(self):
+        import datetime
+        self.assertEqual(myk_mcp.date_of("07.05.2019 - 30767 (Mükerrer)"), datetime.date(2019, 5, 7))
+        self.assertIsNone(myk_mcp.date_of(None))
+
+
 class ProtocolTest(unittest.TestCase):
     def run_server(self, *messages):
         out = io.StringIO()
@@ -162,8 +209,8 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(len(replies), 2)
         self.assertEqual(replies[0]["result"]["protocolVersion"], "2024-11-05")
         names = [t["name"] for t in replies[1]["result"]["tools"]]
-        self.assertEqual(names, ["search_standards", "search_qualifications", "read_standard", "search_document",
-                                 "read_qualification"])
+        self.assertEqual(names, ["search_standards", "search_qualifications", "recent_changes", "read_standard",
+                                 "search_document", "read_qualification"])
 
     def test_tool_call_uses_cached_list(self):
         with mock.patch.object(myk_mcp, "cached_page", return_value=fixture("standards.html")):

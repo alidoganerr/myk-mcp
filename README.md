@@ -13,6 +13,7 @@ Resmi değildir, MYK ile bağı yoktur. Repoda MYK verisi yok; sunucu verileri p
 - "Kaynakçı çalıştırmak için MYK belgesi zorunlu mu?"
 - "Bu yeterliliğin teorik sınavında kaç soru var, süre ne kadar?"
 - "İnşaat sektöründe seviye 3 standartları listele."
+- "Son üç ayda hangi meslek standartları yayımlandı, hangi yeterlilikler güncelleniyor?"
 
 ## Araçlar
 
@@ -20,6 +21,7 @@ Resmi değildir, MYK ile bağı yoktur. Repoda MYK verisi yok; sunucu verileri p
 |---|---|
 | `search_standards` | Meslek standartlarında ad, kod ya da sektöre göre arar; seviye ve sektörle süzülebilir. Resmi Gazete tarihi ve PDF linki döner. |
 | `search_qualifications` | Yeterliliklerde arar. Belgenin zorunlu olup olmadığını, tehlikeli iş sayılıp sayılmadığını, revizyonları, onay tarihlerini, yetkili belgelendirme kuruluşlarını, telefonlarını ve belge ücretlerini döner. Yalnız belgesi zorunlu olanlar ya da yalnız tehlikeli işler süzülebilir. |
+| `recent_changes` | Son günlerde Resmi Gazete'de yayımlanan standartları, onaylanan ya da revize edilen yeterlilikleri ve şu an güncellenmekte olan yeterlilikleri, hangi onay aşamasında olduklarıyla birlikte listeler. Varsayılan 90 gün. |
 | `search_document` | Bir standardın ya da yeterliliğin PDF'inde kelime arar, geçtiği yerleri çevresiyle getirir. Bütün metni okumadan "sınav", "iş sağlığı" gibi bir konuyu bulmak için. |
 | `read_standard` | Bir standardın PDF metnini getirir, örneğin `13UMS0343-5`. |
 | `read_qualification` | Bir yeterliliğin PDF metnini getirir; revizyon verilmezse en sonuncusunu. |
@@ -66,7 +68,7 @@ Tek dosyayı indirip `python3 myk_mcp.py` ile de çalışır (Python 3.9+). Bu d
 
 ## Nasıl çalışıyor
 
-Standart ve yeterlilik listeleri portalda birer sayfa. Sunucu bu iki sayfayı ve zorunluluk ile tehlikeli iş listelerini günde en fazla bir kez indirip `~/.cache/myk-mcp` altında tutuyor (`MYK_MCP_CACHE` ile değiştirilebilir). PDF'ler istek gelince indiriliyor ve yalnız sunucu açıkken bellekte duruyor, kalıcı olarak diske yazılmıyor. İki istek arasında en az bir saniye bekleniyor.
+Standart ve yeterlilik listeleri portalda birer sayfa. Sunucu bu iki sayfayı, zorunluluk ve tehlikeli iş listelerini ve onay aşamasındaki yeterlilikleri günde en fazla bir kez indirip `~/.cache/myk-mcp` altında tutuyor (`MYK_MCP_CACHE` ile değiştirilebilir). PDF'ler istek gelince indiriliyor ve yalnız sunucu açıkken bellekte duruyor, kalıcı olarak diske yazılmıyor. İki istek arasında en az bir saniye bekleniyor.
 
 Portal sayfalarının yapısı değişirse ayrıştırma bozulur. Testler `tests/` altındaki uydurma örnek HTML'lerle çalışıyor; repoda MYK verisi yok. `python3 myk_mcp.py --check` portalı bir kez okuyup kaç standart ve yeterlilik bulduğunu yazar; GitHub'da haftada bir çalışıyor.
 
