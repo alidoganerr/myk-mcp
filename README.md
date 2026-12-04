@@ -11,6 +11,7 @@ Resmi değildir, MYK ile bağı yoktur. Repoda MYK verisi yok; sunucu verileri p
 - "Yazılım geliştirici için seviye 5 meslek standardı var mı, hangi görevleri sayıyor?"
 - "Aşçı seviye 4 belgesini hangi kuruluşlar veriyor, ücretleri ne kadar?"
 - "Kaynakçı çalıştırmak için MYK belgesi zorunlu mu?"
+- "MYK'nın yeşil beceri saydığı seviye 3 yeterlilikler hangileri?"
 - "Bu yeterliliğin teorik sınavında kaç soru var, süre ne kadar?"
 - "İnşaat sektöründe seviye 3 standartları listele."
 - "Son üç ayda hangi meslek standartları yayımlandı, hangi yeterlilikler güncelleniyor?"
@@ -20,7 +21,7 @@ Resmi değildir, MYK ile bağı yoktur. Repoda MYK verisi yok; sunucu verileri p
 | Araç | Ne yapar |
 |---|---|
 | `search_standards` | Meslek standartlarında ad, kod ya da sektöre göre arar; seviye ve sektörle süzülebilir. Resmi Gazete tarihi ve PDF linki döner. |
-| `search_qualifications` | Yeterliliklerde arar. Belgenin zorunlu olup olmadığını, tehlikeli iş sayılıp sayılmadığını, revizyonları, onay tarihlerini, yetkili belgelendirme kuruluşlarını, telefonlarını ve belge ücretlerini döner. Yalnız belgesi zorunlu olanlar ya da yalnız tehlikeli işler süzülebilir. |
+| `search_qualifications` | Yeterliliklerde arar. Belgenin zorunlu olup olmadığını, tehlikeli iş sayılıp sayılmadığını, revizyonları, onay tarihlerini, yetkili belgelendirme kuruluşlarını, telefonlarını, belge ücretlerini ve yetkisi askıda olanları döner. Belgesi zorunlu olanlar, tehlikeli işler ve MYK'nın dijital ya da yeşil beceri olarak işaretledikleri ayrıca süzülebilir. |
 | `recent_changes` | Son 90 günde (ya da verilen sürede) Resmi Gazete'de yayımlanan standartları, onaylanan ya da revize edilen yeterlilikleri ve revizyonu süren yeterlilikleri, hangi onay aşamasında olduklarıyla birlikte listeler. |
 | `search_document` | Bir standardın ya da yeterliliğin PDF'inde kelime arar, geçtiği yerleri çevresiyle getirir. Bütün metni okumadan "sınav", "iş sağlığı" gibi bir konuyu bulmak için. |
 | `read_standard` | Bir standardın PDF metnini getirir, örneğin `13UMS0343-5`. |
@@ -33,6 +34,8 @@ Aramada Türkçe karakter şart değil: "asci" ile "aşçı" aynı sonucu verir.
 Portal, hangi yeterliliklerde belgenin zorunlu olduğunu ayrıca listeliyor; sunucu her yeterliliğe bu bilgiyi ekliyor. Çoğu, 5544 sayılı Kanun'un ek 1. maddesinden geliyor: Bakanlık tebliğinde sayılan tehlikeli ve çok tehlikeli mesleklerde MYK belgesi olmayan kişi çalıştırılamıyor. Ustalık belgesi olanlar ve ilgili alanda mesleki ve teknik eğitim diploması olanlar bu şarttan muaf. Birkaç yeterlilikte zorunluluk başka bir mevzuattan geliyor.
 
 "Tehlikeli" işareti tek başına zorunluluk demek değil. Örneğin aşçılık tehlikeli iş sayılıyor ama belge zorunlu değil.
+
+Dijital ve yeşil işaretleri de portalın kendi filtrelerinden geliyor; sunucu bir sınıflandırma yapmıyor. Dijitalde yazılım, blok zinciri, robot programlama gibi yeterlilikler, yeşilde atık ayırma, geri kazanım, atıksu arıtma gibi yeterlilikler var.
 
 ## Kurulum
 

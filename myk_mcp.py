@@ -18,7 +18,7 @@ import time
 import urllib.parse
 import urllib.request
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 PORTAL = "https://portal.myk.gov.tr"
 STANDARDS_URL = PORTAL + "/index.php?option=com_meslek_std_taslak&view=taslak_listesi_yeni&msd=2"
@@ -97,55 +97,67 @@ def parse_standards(page):
     return items
 
 
-def parse_qualifications(page):
-    by_code = {}
-    pieces = re.split(r'(?=<tr[^>]*data-yetAdiSearchId=")', page)
-    for piece in pieces:
-        code = re.match(r'<tr[^>]*data-yetAdiSearchId="([^"]+)"', piece)
-        if not code:
-            continue
-        code = code.group(1)
-        item = by_code.get(code)
-        if item is None:
-            head = re.search(r'data-yeterlilikAdiSearch="[^"]*"\s*rowspan="\d+">([^<]*)</td>\s*'
-                             r'<td[^>]*>(\d+)</td>\s*<td[^>]*>([^<]*)</td>', piece)
-            if not head:
-                continue
-            item = by_code[code] = {
-                "code": code,
-                "name": clean(head.group(1)),
-                "level": int(head.group(2)),
-                "sector": clean(head.group(3)),
-                "revisions": [],
-            }
-        rev = re.search(r"<td>(%s/\d+)</td>" % re.escape(code), piece)
-        if not rev:
-            continue
-        approved = re.search(r"(\d{2}\.\d{2}\.\d{4})<br>([^<]*)</td>", piece)
-        note = re.search(r'tooltip2 pointer" icerik="([^"]*)"', piece)
-        pdf = re.search(r'href="(/index\.php\?dl=Yeterlilik[^"]*)"', piece)
-        bodies = re.findall(r"kurId=\d+' target='_blank'>([^<]+)</a></td>"
-                            r"<td>([^<]*)</td><td>([^<]*)</td><td>([^<]*)</td>", piece)
-        status = re.search(r"</i>\s*([^<]+?)\s*</span>", piece)
-        item["revisions"].append({
-            "revision": rev.group(1),
-            "approved": " ".join(approved.groups()).strip() if approved else None,
-            "status": clean(status.group(1)) if status else None,
-            "note": clean(note.group(1)) if note else None,
-            "certification_bodies": [body(*b) for b in bodies],
-            "pdf": absolute(pdf.group(1)) if pdf and not pdf.group(1).split("&")[0].endswith("%2F") else None,
-        })
-    return list(by_code.values())
+def certification_bodies(page):
+    at = page.find("window.MYK_UY_YBK")
+    if at < 0:
+        return {}
+    try:
+        data, _ = json.JSONDecoder().raw_decode(page, page.index("{", at))
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
-def body(name, phone, fee, tariff_date):
-    fee = clean(fee)
+def body(row):
+    _, name, suspended, phone, fee, tariff_date = (list(row) + [""] * 6)[:6]
+    fee = clean(str(fee))
     return {
         "name": clean(name),
         "phone": clean(phone) or None,
-        "fee": fee if re.search(r"\d", fee) else None,
+        "fee": fee + " TL" if re.search(r"\d", fee) else None,
         "fee_date": clean(tariff_date) or None,
+        "suspended": str(suspended) == "1",
     }
+
+
+def parse_qualifications(page):
+    bodies = certification_bodies(page)
+    by_code = {}
+    for piece in re.split(r"(?=<tr\b[^>]*data-yet-group=)", page)[1:]:
+        code = re.match(r'<tr\b[^>]*data-yet-group="([^"]+)"', piece).group(1)
+        item = by_code.get(code)
+        if item is None:
+            name = re.search(r'<td class="myk-uy-ad"[^>]*>(.*?)</td>', piece, re.S)
+            if not name:
+                continue
+            level = re.search(r"myk-tag[^\"]*\">\s*(\d+)", piece)
+            sector = re.search(r'<td class="myk-uy-sektor"[^>]*>(.*?)</td>', piece, re.S)
+            item = by_code[code] = {
+                "code": code,
+                "name": strip_tags(name.group(1)),
+                "level": int(level.group(1)) if level else None,
+                "sector": strip_tags(sector.group(1)) if sector else None,
+                "revisions": [],
+            }
+        rev = re.search(r">(%s/\d+)</td>" % re.escape(code), piece)
+        if not rev:
+            continue
+        day = re.search(r'myk-uy-karar-tarih">([^<]*)<', piece)
+        number = re.search(r'myk-uy-karar-sayi">([^<]*)<', piece)
+        cell = re.search(r'myk-uy-karar-cell">(.*?)</td>', piece, re.S)
+        note = re.search(r'data-icerik="([^"]*)"', cell.group(1)) if cell else None
+        status = re.search(r'data-modal-title="Tadil[^"]*".*?</i>\s*([^<]+?)\s*</button>', piece, re.S)
+        key = re.search(r'data-ybk-key="([^"]+)"', piece)
+        pdf = re.search(r'<a href="(/index\.php\?dl=Yeterlilik[^"]*)"[^>]*title="PDF', piece)
+        item["revisions"].append({
+            "revision": rev.group(1),
+            "approved": " ".join(clean(m.group(1)) for m in (day, number) if m) or None,
+            "status": clean(status.group(1)) if status else None,
+            "note": clean(note.group(1)) if note else None,
+            "certification_bodies": [body(b) for b in bodies.get(html.unescape(key.group(1)), [])] if key else [],
+            "pdf": absolute(pdf.group(1)) if pdf and not pdf.group(1).split("&")[0].endswith("%2F") else None,
+        })
+    return list(by_code.values())
 
 
 _TR_LOWER = str.maketrans({"I": "ı", "İ": "i"})
@@ -239,7 +251,7 @@ REQUIRED_NOTE = (
 def filtered_codes(name, fields):
     data = dict(_FORM_DEFAULTS, **fields)
     page = cached_page(name, QUALIFICATIONS_URL, data=data)
-    return set(re.findall(r'data-yetAdiSearchId="(\d+UY[^"]+)"', page))
+    return set(re.findall(r'<tr\b[^>]*data-yet-group="([^"]+)"', page))
 
 
 def mark_requirements(items):
@@ -247,14 +259,18 @@ def mark_requirements(items):
         ek1 = filtered_codes("q_required_ek1.html", {"yeterlilik_belge_zorunluluk_durum": "1"})
         other = filtered_codes("q_required_other.html", {"yeterlilik_belge_zorunluluk_durum_diger": "1"})
         hazardous = filtered_codes("q_hazardous.html", {"tehlikeli": "1"})
+        digital = filtered_codes("q_digital.html", {"dijital": "0"})
+        green = filtered_codes("q_green.html", {"yesil": "0"})
     except OSError:
         for item in items:
-            item["certificate_required"] = item["hazardous"] = None
+            item["certificate_required"] = item["hazardous"] = item["digital"] = item["green"] = None
         return items
     for item in items:
         code = item["code"]
         item["certificate_required"] = _LABELS["ek1"] if code in ek1 else _LABELS["other"] if code in other else None
         item["hazardous"] = code in hazardous
+        item["digital"] = code in digital
+        item["green"] = code in green
     return items
 
 
@@ -314,14 +330,13 @@ def tool_search_standards(args):
 
 
 def tool_search_qualifications(args):
-    want_required, want_hazardous = args.get("certificate_required"), args.get("hazardous")
+    want_required = args.get("certificate_required")
+    flags = {k: bool(args[k]) for k in ("hazardous", "digital", "green") if args.get(k) is not None}
 
     def keep(item):
         if want_required is not None and bool(item.get("certificate_required")) != bool(want_required):
             return False
-        if want_hazardous is not None and item.get("hazardous") != bool(want_hazardous):
-            return False
-        return True
+        return all(item.get(k) == v for k, v in flags.items())
 
     hits, total = search(qualifications(), args.get("query", ""), args.get("level"), args.get("sector"),
                          int(args.get("limit", 20)), keep)
@@ -449,12 +464,15 @@ TOOLS = {
     }),
     "search_qualifications": (tool_search_qualifications, {
         "description": "MYK ulusal yeterliliklerinde arar. Belgenin zorunlu olup olmadığını, tehlikeli iş sayılıp "
-                       "sayılmadığını, revizyonları, onay tarihlerini, yetkili belgelendirme kuruluşlarını (telefon ve "
-                       "belge ücretiyle) ve PDF linklerini döner.",
+                       "sayılmadığını, MYK'nın dijital ya da yeşil beceri saydığı meslekleri, revizyonları, onay "
+                       "tarihlerini, yetkili belgelendirme kuruluşlarını (telefon ve belge ücretiyle) ve PDF "
+                       "linklerini döner.",
         "inputSchema": {"type": "object", "properties": dict(_FILTERS, **{
             "certificate_required": {"type": "boolean",
                                      "description": "true: yalnız MYK belgesi zorunlu olanlar; false: zorunlu olmayanlar"},
             "hazardous": {"type": "boolean", "description": "true: yalnız tehlikeli iş sayılanlar"},
+            "digital": {"type": "boolean", "description": "true: yalnız MYK'nın dijital beceri olarak işaretledikleri"},
+            "green": {"type": "boolean", "description": "true: yalnız MYK'nın yeşil beceri olarak işaretledikleri"},
         })},
     }),
     "recent_changes": (tool_recent_changes, {

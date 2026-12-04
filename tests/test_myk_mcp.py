@@ -43,10 +43,18 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(second["approved"], "17.07.2024 2024/140")
         self.assertEqual(second["certification_bodies"], [
             {"name": "Örnek Belgelendirme A.Ş.", "phone": "(000) 000-0000", "fee": "1.500,00 TL",
-             "fee_date": "16/07/2026"},
-            {"name": "Ücretsiz Kuruluş", "phone": None, "fee": None, "fee_date": None},
+             "fee_date": "16/07/2026", "suspended": False},
+            {"name": "Ücretsiz Kuruluş", "phone": None, "fee": None, "fee_date": None, "suspended": True},
         ])
         self.assertEqual(second["note"], "Süresi uzatıldı.")
+        self.assertIsNone(second["status"])
+        self.assertEqual(first["certification_bodies"], [])
+        self.assertTrue(first["pdf"].endswith("fileName=99UY0001-4+Rev+01&option=com_yeterlilik"))
+
+    def test_qualifications_without_body_data(self):
+        page = fixture("qualifications.html").split("<script>")[0]
+        revs = myk_mcp.parse_qualifications(page)[0]["revisions"]
+        self.assertEqual(revs[1]["certification_bodies"], [])
 
 
 class SearchTest(unittest.TestCase):
@@ -108,8 +116,8 @@ class RequirementTest(unittest.TestCase):
     def pages(self, name, url, max_age=None, data=None):
         if name == "qualifications.html":
             return fixture("qualifications.html")
-        if name == "q_required_ek1.html":
-            return '<tr data-yetAdiSearchId="99UY0001-4">'
+        if name in ("q_required_ek1.html", "q_green.html"):
+            return '<tr class="" data-yet-group="99UY0001-4">'
         return ""
 
     def test_marks_and_filters(self):
@@ -122,6 +130,11 @@ class RequirementTest(unittest.TestCase):
             self.assertIn("Ustalık belgesi", out["about_required"])
             self.assertEqual(myk_mcp.tool_search_qualifications({"hazardous": True})["total"], 0)
             self.assertEqual(myk_mcp.tool_search_qualifications({"certificate_required": False})["total"], 0)
+            self.assertTrue(item["green"])
+            self.assertFalse(item["digital"])
+            self.assertEqual(myk_mcp.tool_search_qualifications({"green": True})["total"], 1)
+            self.assertEqual(myk_mcp.tool_search_qualifications({"green": True, "digital": True})["total"], 0)
+            self.assertEqual(myk_mcp.tool_search_qualifications({"digital": False})["total"], 1)
 
     def test_post_fields_sent(self):
         seen = {}
@@ -134,6 +147,8 @@ class RequirementTest(unittest.TestCase):
             myk_mcp.qualifications()
         self.assertEqual(seen["q_required_ek1.html"]["yeterlilik_belge_zorunluluk_durum"], "1")
         self.assertEqual(seen["q_hazardous.html"]["tehlikeli"], "1")
+        self.assertEqual(seen["q_digital.html"]["dijital"], "0")
+        self.assertEqual(seen["q_green.html"]["yesil"], "0")
         self.assertIsNone(seen["qualifications.html"])
 
     def test_portal_error_keeps_search_working(self):
@@ -146,14 +161,18 @@ class RequirementTest(unittest.TestCase):
             item = myk_mcp.qualifications()[0]
         self.assertIsNone(item["certificate_required"])
         self.assertIsNone(item["hazardous"])
+        self.assertIsNone(item["green"])
 
 
 class RecentTest(unittest.TestCase):
-    STAGE_ROW = ('<tr data-yetAdiSearchId="99UY0009-3"><td rowspan="1">1</td><td rowspan="1">99UY0009-3</td>'
-                 '<td id="yeterlilikAdiSearch" data-yeterlilikAdiSearch="99UY0009-3" rowspan="1">Taslak Elemanı</td>'
-                 '<td align="center" rowspan="1">3</td><td rowspan="1">Enerji</td><td>99UY0009-3/01</td>'
-                 '<td></td><td>01.01.2020<br>2020/1</td>'
-                 '<td><a href="/index.php?dl=Yeterlilik%2F9%2F&amp;fileName=x&amp;option=com_yeterlilik">pdf</a></td></tr>')
+    STAGE_ROW = ('<tr class="" data-yet-group="99UY0009-3"><td rowspan="1">1</td><td rowspan="1">99UY0009-3</td>'
+                 '<td class="myk-uy-ad" rowspan="1">Taslak Elemanı</td>'
+                 '<td rowspan="1"><span class="myk-tag myk-tag-ok">3</span></td>'
+                 '<td class="myk-uy-sektor" rowspan="1">Enerji</td><td class="myk-center myk-num">99UY0009-3/01</td>'
+                 '<td></td><td class="myk-uy-karar-cell"><span class="myk-uy-karar-tarih">01.01.2020</span>'
+                 '<span class="myk-uy-karar-sayi">2020/1</span></td>'
+                 '<td><a href="/index.php?dl=Yeterlilik%2F9%2F&amp;fileName=x&amp;option=com_yeterlilik" '
+                 'title="PDF İndir">pdf</a></td></tr>')
 
     def pages(self, name, url, max_age=None, data=None):
         if name == "standards.html":
