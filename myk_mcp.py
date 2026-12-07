@@ -18,7 +18,7 @@ import time
 import urllib.parse
 import urllib.request
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 
 PORTAL = "https://portal.myk.gov.tr"
 STANDARDS_URL = PORTAL + "/index.php?option=com_meslek_std_taslak&view=taslak_listesi_yeni&msd=2"
@@ -446,6 +446,64 @@ def tool_search_document(args):
     return head + "\n\n" + "\n\n---\n\n".join(shown) + more
 
 
+UMS_CODE = re.compile(r"(\d{2})\s*UMS\s*(\d{4})\s*[-\u2013]\s*(\d)")
+
+
+def ums_codes(text):
+    return list(dict.fromkeys("%sUMS%s-%s" % m.groups() for m in UMS_CODE.finditer(text)))
+
+
+def cited_standards(text):
+    for m in re.finditer("KAYNAK TEŞKİL EDEN", text):
+        end = text.find("SINAVINA GİRİŞ", m.end())
+        found = ums_codes(text[m.end():end]) if end > 0 else []
+        if found:
+            return found, True
+    return ums_codes(text), False
+
+
+def tool_related(args):
+    code = args["code"].strip().upper()
+    if "UMS" in code:
+        std = find(standards(), code)
+        words = re.findall(r"\w+", fold(std["name"]))
+        candidates = [q for q in qualifications() if all(w in fold(q["name"]) for w in words)]
+        candidates.sort(key=lambda q: (fold(q["name"]) != fold(std["name"]), q["level"] != std["level"]))
+        limit = max(1, int(args.get("limit", 6)))
+        found, unchecked = [], []
+        for q in candidates[:limit]:
+            try:
+                cites = cited_standards(document(q["code"])[1])[0]
+            except (OSError, LookupError, RuntimeError):
+                unchecked.append(q["code"])
+                continue
+            if std["code"] in cites:
+                found.append({"code": q["code"], "name": q["name"], "level": q["level"]})
+        out = {"standard": {"code": std["code"], "name": std["name"], "level": std["level"]},
+               "qualifications": found, "checked": min(len(candidates), limit), "source": SOURCE_NOTE}
+        if unchecked:
+            out["unchecked"] = unchecked
+        if len(candidates) > limit:
+            out["more_candidates"] = len(candidates) - limit
+        if not found:
+            out["note"] = ("Kontrol edilen yeterliliklerde bu standart kaynak gösterilmiyor. Adı farklı bir yeterlilik "
+                           "bu standarda dayanıyor olabilir.")
+        return out
+    item = find(qualifications(), code)
+    by_code = {s["code"]: s for s in standards()}
+    rows = []
+    cites, in_section = cited_standards(document(code, args.get("revision"))[1])
+    for c in cites:
+        s = by_code.get(c)
+        rows.append({"code": c, "name": s["name"], "level": s["level"], "pdf": s["pdf"]} if s
+                    else {"code": c, "name": None, "note": "Güncel standart listesinde yok"})
+    out = {"qualification": {"code": item["code"], "name": item["name"], "level": item["level"]},
+           "standards": rows, "source": SOURCE_NOTE}
+    if not in_section:
+        out["note"] = "PDF'te kaynak standart bölümü bulunamadı; kodlar metnin tamamından toplandı."
+    return out
+
+
 _FILTERS = {
     "query": {"type": "string", "description": "Ad, kod ya da sektörde geçen kelimeler. Türkçe karakter şart değil."},
     "level": {"type": "integer", "description": "Seviye, örneğin 4"},
@@ -484,6 +542,17 @@ TOOLS = {
             "kind": {"type": "string", "enum": ["all", "standards", "qualifications", "in_progress"],
                      "description": "Yalnız birini istemek için (varsayılan all)"},
         }},
+    }),
+    "related": (tool_related, {
+        "description": "Standart ile yeterlilik arasında geçiş. Yeterlilik kodu verilirse PDF'inde kaynak gösterilen "
+                       "meslek standartlarını, standart kodu verilirse o standardı kaynak gösteren yeterlilikleri döner. "
+                       "Standarttan yeterliliğe giderken adı benzeyen yeterliliklerin PDF'leri tek tek kontrol edilir.",
+        "inputSchema": {"type": "object", "required": ["code"],
+                        "properties": {"code": {"type": "string", "description": "Örn. 12UY0046-4 ya da 12UMS0200-4"},
+                                       "revision": {"type": "integer", "description": "Yalnız yeterliliklerde"},
+                                       "limit": {"type": "integer",
+                                                 "description": "Standarttan giderken en fazla kaç yeterlilik PDF'i "
+                                                                "kontrol edilsin (varsayılan 6)"}}},
     }),
     "read_standard": (tool_read_standard, {
         "description": "Bir ulusal meslek standardının PDF metnini getirir (örnek kod: 13UMS0343-5). Uzun metinler parça parça gelir.",

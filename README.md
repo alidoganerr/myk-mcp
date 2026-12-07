@@ -15,6 +15,7 @@ Resmi değildir, MYK ile bağı yoktur. Repoda MYK verisi yok; sunucu verileri p
 - "Bu yeterliliğin teorik sınavında kaç soru var, süre ne kadar?"
 - "İnşaat sektöründe seviye 3 standartları listele."
 - "Son üç ayda hangi meslek standartları yayımlandı, hangi yeterlilikler güncelleniyor?"
+- "Kalite kontrolcü standardından hangi yeterlilik çıkıyor?"
 
 ## Araçlar
 
@@ -23,6 +24,7 @@ Resmi değildir, MYK ile bağı yoktur. Repoda MYK verisi yok; sunucu verileri p
 | `search_standards` | Meslek standartlarında ad, kod ya da sektöre göre arar; seviye ve sektörle süzülebilir. Resmi Gazete tarihi ve PDF linki döner. |
 | `search_qualifications` | Yeterliliklerde arar. Belgenin zorunlu olup olmadığını, tehlikeli iş sayılıp sayılmadığını, revizyonları, onay tarihlerini, yetkili belgelendirme kuruluşlarını, telefonlarını, belge ücretlerini ve yetkisi askıda olanları döner. Belgesi zorunlu olanlar, tehlikeli işler ve MYK'nın dijital ya da yeşil beceri olarak işaretledikleri ayrıca süzülebilir. |
 | `recent_changes` | Son 90 günde (ya da verilen sürede) Resmi Gazete'de yayımlanan standartları, onaylanan ya da revize edilen yeterlilikleri ve revizyonu süren yeterlilikleri, hangi onay aşamasında olduklarıyla birlikte listeler. |
+| `related` | Standart ile yeterlilik arasında geçiş. Yeterlilik kodu verilirse PDF'inde kaynak gösterilen standartları getirir. Standart kodu verilirse adı benzeyen yeterliliklerin PDF'lerine tek tek bakar ve o standardı kaynak gösterenleri listeler; bu yön birkaç PDF indirdiği için daha yavaştır. |
 | `search_document` | Bir standardın ya da yeterliliğin PDF'inde kelime arar, geçtiği yerleri çevresiyle getirir. Bütün metni okumadan "sınav", "iş sağlığı" gibi bir konuyu bulmak için. |
 | `read_standard` | Bir standardın PDF metnini getirir, örneğin `13UMS0343-5`. |
 | `read_qualification` | Bir yeterliliğin PDF metnini getirir; revizyon verilmezse en sonuncusunu. |

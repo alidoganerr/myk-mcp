@@ -236,6 +236,48 @@ class RecentTest(unittest.TestCase):
         self.assertIsNone(myk_mcp.date_of(None))
 
 
+class RelatedTest(unittest.TestCase):
+    STANDARDS = [{"code": "99UMS0001-3", "name": "Örnek Operatör", "level": 3, "pdf": "s1"},
+                 {"code": "99UMS0002-4", "name": "Yardımcı Örnek", "level": 4, "pdf": "s2"},
+                 {"code": "99UMS0003-3", "name": "Başka Meslek", "level": 3, "pdf": "s3"}]
+    QUALS = [{"code": "99UY0001-3", "name": "Örnek Operatör", "level": 3},
+             {"code": "99UY0002-4", "name": "Örnek Operatör Yardımcısı", "level": 4},
+             {"code": "99UY0003-3", "name": "Başka Meslek", "level": 3}]
+    TEXTS = {
+        "99UY0001-3": "8 AMAÇ\nÖrnek 99UMS0009-9 burada sayılmaz\n9 YETERLİLİĞE KAYNAK TEŞKİL EDEN MESLEK STANDART(LAR)I\n"
+                      "Örnek Operatör (Seviye 3) Ulusal Meslek Standardı -99UMS0001-3\n"
+                      "Eski Standart 98 UMS 0005 \u2013 2\n10 YETERLİLİK SINAVINA GİRİŞ ŞART(LAR)I",
+        "99UY0002-4": "KAYNAK TEŞKİL EDEN\n99UMS0002-4\nSINAVINA GİRİŞ",
+    }
+
+    def run_tool(self, **args):
+        with mock.patch.object(myk_mcp, "standards", return_value=self.STANDARDS), \
+                mock.patch.object(myk_mcp, "qualifications", return_value=self.QUALS), \
+                mock.patch.object(myk_mcp, "document", side_effect=lambda code, rev=None: ("", self.TEXTS[code])):
+            return myk_mcp.tool_related(args)
+
+    def test_cited_section(self):
+        self.assertEqual(myk_mcp.cited_standards(self.TEXTS["99UY0001-3"]), (["99UMS0001-3", "98UMS0005-2"], True))
+        self.assertEqual(myk_mcp.cited_standards("12UMS0200-4 ve yine 12UMS0200-4"), (["12UMS0200-4"], False))
+        toc = "İÇİNDEKİLER\nKAYNAK TEŞKİL EDEN 3\nSINAVINA GİRİŞ 4\n"
+        self.assertEqual(myk_mcp.cited_standards(toc + self.TEXTS["99UY0001-3"])[0], ["99UMS0001-3", "98UMS0005-2"])
+
+    def test_from_qualification(self):
+        out = self.run_tool(code="99uy0001-3")
+        self.assertEqual(out["standards"][0], {"code": "99UMS0001-3", "name": "Örnek Operatör", "level": 3, "pdf": "s1"})
+        self.assertIsNone(out["standards"][1]["name"])
+
+    def test_from_standard(self):
+        out = self.run_tool(code="99UMS0001-3")
+        self.assertEqual([q["code"] for q in out["qualifications"]], ["99UY0001-3"])
+        self.assertEqual(out["checked"], 2)
+        self.assertEqual(self.run_tool(code="99UMS0001-3", limit=1)["more_candidates"], 1)
+        self.assertEqual(self.run_tool(code="99UMS0001-3", limit=-3)["checked"], 1)
+        out = self.run_tool(code="99UMS0003-3")
+        self.assertEqual((out["qualifications"], out["unchecked"]), ([], ["99UY0003-3"]))
+        self.assertIn("note", out)
+
+
 class ProtocolTest(unittest.TestCase):
     def run_server(self, *messages):
         out = io.StringIO()
@@ -251,8 +293,8 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(len(replies), 2)
         self.assertEqual(replies[0]["result"]["protocolVersion"], "2024-11-05")
         names = [t["name"] for t in replies[1]["result"]["tools"]]
-        self.assertEqual(names, ["search_standards", "search_qualifications", "recent_changes", "read_standard",
-                                 "search_document", "read_qualification"])
+        self.assertEqual(names, ["search_standards", "search_qualifications", "recent_changes", "related",
+                                 "read_standard", "search_document", "read_qualification"])
 
     def test_tool_call_uses_cached_list(self):
         with mock.patch.object(myk_mcp, "cached_page", return_value=fixture("standards.html")):
